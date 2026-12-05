@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>درب · محرر المدينة</title>
+<style>
+:root{--gold:#ffc83d;--bg:#0b1430;--pan:#111a33f2;--line:#ffffff22;--blue:#4fc3ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:#fff;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{border:0;cursor:pointer}
+#map{position:fixed;inset:0;width:100%;height:100%;touch-action:none;background:#d9c9a3}
+.bar{position:fixed;top:0;left:0;right:0;display:flex;gap:6px;align-items:center;padding:8px;background:linear-gradient(#0b1430f0,#0b143000);z-index:5;flex-wrap:wrap}
+.bar b{color:var(--gold);font-size:16px;margin-inline-end:auto}
+.chip{background:#ffffff1c;border:1px solid var(--line);border-radius:999px;padding:7px 12px;font-size:13.5px;font-weight:700;white-space:nowrap}
+.chip.on{background:var(--gold);color:#3a2600;border-color:var(--gold)}
+.tabs{position:fixed;top:50px;left:0;right:0;display:flex;gap:6px;padding:0 8px;overflow-x:auto;z-index:5}
+.zoom{position:fixed;left:8px;top:96px;display:flex;flex-direction:column;gap:6px;z-index:5}
+.zoom button{width:42px;height:42px;border-radius:10px;background:var(--pan);border:1px solid var(--line);font-size:20px}
+#panel{position:fixed;left:0;right:0;bottom:0;max-height:58%;overflow:auto;background:var(--pan);border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:12px 14px 16px;z-index:6;backdrop-filter:blur(6px)}
+#panel h3{margin:0 0 8px;font-size:16px;color:var(--gold)}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
+.row label{min-width:92px;font-size:13.5px;color:#c8d2ee}
+input[type=text],input[type=number],select{background:#ffffff14;border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0;flex:1}
+select option{background:#16203f}
+.btn{background:var(--gold);color:#3a2600;font-weight:900;border-radius:10px;padding:10px 16px}
+.btn2{background:#ffffff1c;border:1px solid var(--line);font-weight:700;border-radius:10px;padding:9px 14px}
+.danger{background:#7a1f1f}
+.muted{color:#aab5d0;font-size:12.5px;line-height:1.6}
+.list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.item{display:flex;align-items:center;gap:8px;background:#ffffff0f;border-radius:10px;padding:8px 10px;font-size:14px}
+.item span{flex:1}
+#toast{position:fixed;top:100px;left:50%;transform:translateX(-50%);background:#1f7a46;padding:8px 16px;border-radius:10px;font-weight:800;z-index:20;opacity:0;transition:.3s;pointer-events:none}
+#toast.err{background:#a12727}
+#facModal{position:fixed;inset:0;background:#000e;z-index:30;display:none;flex-direction:column}
+#facModal .top{display:flex;gap:6px;padding:8px;flex-wrap:wrap;align-items:center}
+#facCv{flex:1;width:100%;touch-action:none}
+#facPrev{display:flex;gap:6px;padding:6px 8px;justify-content:center}
+#facPrev canvas{width:46%;max-width:300px;border:1px solid #fff3;border-radius:6px}
+</style>
+</head>
+<body>
+<canvas id="map"></canvas>
+<div class="bar"><b>🛠 محرر المدينة · أوطاط الحاج</b><a class="chip" href="./" style="text-decoration:none">▶️ جرب فاللعبة</a><button class="chip" id="saveB">💾 حفظ</button></div>
+<div class="tabs" id="tabs">
+ <button class="chip on" data-t="roads">🛣 الزناقي</button><button class="chip" data-t="pois">📍 البلايص</button><button class="chip" data-t="signs">🚦 الإشارات</button><button class="chip" data-t="facs">🧱 الواجهات</button><button class="chip" data-t="cars">🚗 الكراج</button>
+</div>
+<div class="zoom"><button id="zIn">＋</button><button id="zOut">－</button><button id="zFit">⤢</button></div>
+<div id="panel"></div>
+<div id="toast"></div>
+<div id="facModal">
+ <div class="top"><button class="btn2" id="fmX">✖</button><span class="muted" id="fmHint">ضغط على 4 ديال القرنات ديال الواجهة بالترتيب: فوق يمين ← فوق يسار ← تحت يسار ← تحت يمين. تقدر تجرهم من بعد.</span></div>
+ <canvas id="facCv"></canvas>
+ <div class="row" style="padding:0 10px"><label>فين كيسالي الطابق الأول</label><input type="range" id="fmSplit" min="20" max="80" value="50" style="flex:1"></div>
+ <div id="facPrev"><canvas id="pvU" width="512" height="256"></canvas><canvas id="pvG" width="512" height="256"></canvas></div>
+ <div class="row" style="padding:0 10px 10px"><input type="text" id="fmName" placeholder="سمية الواجهة (مثلا: زنقة السوق)"><button class="btn" id="fmUp">⬆️ رفع</button></div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let D=null,CFG={roads:{},pois:[],signs:[],facades:[],cars:[]},KEY=localStorage.getItem('darb_key')||'',TAB='roads',SEL=-1,DIRTY=false;
+const V={s:.5,cx:0,cz:0};const cv=$('map'),g=cv.getContext('2d');
+const toast=(t,err)=>{const e=$('toast');e.textContent=t;e.className=err?'err':'';e.style.opacity=1;clearTimeout(e._t);e._t=setTimeout(()=>e.style.opacity=0,2200)};
+const hdr=()=>KEY?{'X-Key':KEY}:{};
+const RT={primary:'طريق رئيسية',primary_link:'رابط',tertiary:'طريق',unclassified:'طريق صغيرة',residential:'زنقة',service:'ممر',track:'طريق ديال التراب',construction:'فطور البناء'};
+const POIT={mosque:'🕌 مسجد',cafe:'☕ مقهى',pharmacy:'💊 صيدلية',convenience:'🛒 حانوت',bakery:'🥖 مخبزة',school:'🏫 مدرسة',taxi:'🚕 طاكسي',fuel:'⛽ محطة',restaurant:'🍽 مطعم',bank:'🏦 بنكة',other:'📍 بلاصة أخرى'};
+const SIGNT={stop:'🛑 ستوب',speed:'🔵 السرعة',noentry:'⛔ ممنوع الدخول',light:'🚦 ضو'};
+let addMode=null,ADD={};
+
+async function init(){
+ D=await (await fetch('outat.json?t='+Date.now())).json();
+ try{const r=await fetch('api/city');if(r.ok)CFG=Object.assign(CFG,await r.json())}catch(e){toast('السيرفر ما جاوبش',1)}
+ try{const c=await (await fetch('api/check',{headers:hdr()})).json();if(c.locked&&!c.ok){KEY=prompt('دخل الكود ديال التعديل (EDIT_KEY):')||'';localStorage.setItem('darb_key',KEY)}}catch(e){}
+ fit();resize();panel()}
+function fit(){const[x0,x1,z0,z1]=D.box;V.cx=0;V.cz=0;V.s=Math.min(innerWidth,innerHeight)/900}
+function resize(){cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio;draw()}
+addEventListener('resize',resize);
+const P=(x,z)=>[innerWidth/2+(x-V.cx)*V.s,innerHeight/2+(z-V.cz)*V.s],W2=(px,py)=>[V.cx+(px-innerWidth/2)/V.s,V.cz+(py-innerHeight/2)/V.s];
+function draw(){if(!D)return;const k=devicePixelRatio;g.setTransform(k,0,0,k,0,0);g.fillStyle='#d9c9a3';g.fillRect(0,0,innerWidth,innerHeight);
+ const AC={residential:'#cbbd9f',water:'#6fa8e0',farmland:'#b3c48a',orchard:'#97b36b',pitch:'#6cb35a',stadium:'#c9b98f'};
+ for(const a of D.areas){if(a.p.length<3)continue;g.fillStyle=AC[a.t]||'#c8c0b0';g.beginPath();a.p.forEach((q,i)=>{const[x,y]=P(...q);i?g.lineTo(x,y):g.moveTo(x,y)});g.fill()}
+ g.strokeStyle='#5c9be0';g.lineWidth=Math.max(2,14*V.s);for(const r of D.rivers){g.beginPath();r.forEach((q,i)=>{const[x,y]=P(...q);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
+ if(V.s>.6){g.fillStyle='#bba98a';for(const h of D.houses){const[x,y]=P(h[0],h[1]);if(x<-20||y<-20||x>innerWidth+20||y>innerHeight+20)continue;const w=h[2]*V.s,d=h[3]*V.s;g.save();g.translate(x,y);g.rotate(-h[5]);g.fillRect(-w/2,-d/2,w,d);g.restore()}}
+ g.lineCap=g.lineJoin='round';
+ D.roads.forEach((r,i)=>{const set=CFG.roads[i]&&Object.keys(CFG.roads[i]).length;g.strokeStyle=i===SEL?'#ff6d00':set?'#1e88e5':r.d?'#a07d50':r.t==='primary'?'#f2b84b':'#ffffff';g.lineWidth=Math.max(i===SEL?5:2.5,r.w*V.s*(i===SEL?1.6:1.1));g.beginPath();r.p.forEach((q,j)=>{const[x,y]=P(...q);j?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()});
+ g.font='bold 13px system-ui';g.textAlign='center';
+ for(const[ri,rc] of Object.entries(CFG.roads)){const r=D.roads[ri];if(!r||!rc.name)continue;const[x,y]=P(...r.p[Math.floor(r.p.length/2)]);g.fillStyle='#0d47a1';g.fillText(rc.name,x,y-7)}
+ const pin=(x,z,t,col)=>{const[px,py]=P(x,z);g.fillStyle=col;g.beginPath();g.arc(px,py,7,0,7);g.fill();g.fillStyle='#111';g.fillText(t,px,py-11)};
+ for(const p of D.pois){const nm=(p.n.match(/[؀-ۿ][؀-ۿ\s]+/)||[''])[0].trim();pin(p.x,p.z,nm,'#9e9e9e')}
+ for(const p of CFG.pois)pin(p.x,p.z,(POIT[p.t]||'📍').split(' ')[0]+' '+(p.n||''),'#e53935');
+ for(const q of CFG.signs)pin(q.x,q.z,(SIGNT[q.t]||'').split(' ')[0]+(q.t==='speed'?q.v:''),'#ff9800')}
+// pan / pinch / tap
+const PT=new Map();let moved=0,pinch0=null;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);PT.set(e.pointerId,[e.clientX,e.clientY]);moved=0;if(PT.size===2){const[a,b]=[...PT.values()];pinch0={d:Math.hypot(a[0]-b[0],a[1]-b[1]),s:V.s}}});
+cv.addEventListener('pointermove',e=>{if(!PT.has(e.pointerId))return;const o=PT.get(e.pointerId);const dx=e.clientX-o[0],dy=e.clientY-o[1];PT.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
+ if(PT.size===2&&pinch0){const[a,b]=[...PT.values()];V.s=Math.min(8,Math.max(.12,pinch0.s*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch0.d))}else if(PT.size===1){V.cx-=dx/V.s;V.cz-=dy/V.s}draw()});
+const up=e=>{if(!PT.has(e.pointerId))return;PT.delete(e.pointerId);if(PT.size<2)pinch0=null;if(moved<8&&PT.size===0)tap(e.clientX,e.clientY)};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',e=>{PT.delete(e.pointerId);pinch0=null});
+$('zIn').onclick=()=>{V.s=Math.min(8,V.s*1.5);draw()};$('zOut').onclick=()=>{V.s=Math.max(.12,V.s/1.5);draw()};$('zFit').onclick=()=>{fit();draw()};
+function nearRoad(x,z){let b=-1,bd=1e9;D.roads.forEach((r,i)=>{for(let j=0;j<r.p.length-1;j++){const a=r.p[j],c=r.p[j+1],dx=c[0]-a[0],dz=c[1]-a[1],L=dx*dx+dz*dz||1,u=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/L)),d=Math.hypot(x-a[0]-u*dx,z-a[1]-u*dz);if(d<bd){bd=d;b=i}}});return bd<24/V.s+6?b:-1}
+function tap(px,py){const[x,z]=W2(px,py);
+ if(addMode==='poi'){CFG.pois.push({t:ADD.t,n:ADD.n,x:+x.toFixed(1),z:+z.toFixed(1)});dirty();addMode=null;panel();draw();toast('تزادت البلاصة');return}
+ if(addMode==='sign'){CFG.signs.push({t:ADD.t,v:ADD.v,x:+x.toFixed(1),z:+z.toFixed(1)});dirty();addMode=null;panel();draw();toast('تزادت الإشارة');return}
+ if(TAB==='roads'){SEL=nearRoad(x,z);panel();draw()}}
+function dirty(){DIRTY=true;$('saveB').textContent='💾 حفظ •'}
+// panels
+$('tabs').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;TAB=b.dataset.t;addMode=null;document.querySelectorAll('#tabs .chip').forEach(c=>c.classList.toggle('on',c===b));panel();draw()};
+const facOpts=()=>'<option value="mix">مخلطة (كيف دابا)</option><option value="a">رملي (التصويرة)</option><option value="b">أبيض</option><option value="c">أصفر حامي</option><option value="d">وردي</option><option value="h1">🎥 الحسن 2: عمارة الحوانت</option><option value="h2">🎥 الحسن 2: الأقواس والزليج</option><option value="h3">🎥 الحسن 2: BIG White</option><option value="h4">🎥 الحسن 2: الحانوت الخضر</option><option value="h5">🎥 الحسن 2: حوانت قدام</option><option value="h6">🎥 الحسن 2: المقهى بالأقواس</option><option value="h7">🎥 الحسن 2: الدار الحمرا</option><option value="h8">🎥 الحسن 2: الياجور</option>'+CFG.facades.map(f=>`<option value="${f.id}">🧱 ${esc(f.n)}</option>`).join('');
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function panel(){const p=$('panel');let h='';
+ if(TAB==='roads'){if(SEL<0){h='<h3>🛣 الزناقي</h3><div class="muted">ضغط على أي زنقة فالخريطة باش تقاد الشكل ديالها: الطبقات، الواجهة، الشجر، الطروطوار، السرعة، والسمية. الزناقي اللي قاديتي كيبانو بالزرق.</div>'}
+  else{const r=D.roads[SEL],c=CFG.roads[SEL]||{};h=`<h3>🛣 ${esc(c.name||r.n||RT[r.t]||'زنقة')}</h3><div class="muted">${RT[r.t]||r.t} · العرض ${r.w} م</div>
+  <div class="row"><label>السمية</label><input type="text" id="rName" value="${esc(c.name||'')}" placeholder="${esc(r.n||'مثلا: زنقة المسيرة')}"></div>
+  <div class="row"><label>الطبقات</label>من <select id="rF1">${[0,1,2,3,4,5].map(n=>`<option ${+c.fmin===n?'selected':''} value="${n}">${n||'—'}</option>`).join('')}</select> حتى <select id="rF2">${[0,1,2,3,4,5].map(n=>`<option ${+c.fmax===n?'selected':''} value="${n}">${n||'—'}</option>`).join('')}</select></div>
+  <div class="row"><label>الواجهة</label><select id="rFac">${facOpts()}</select></div>
+  <div class="row"><label>الشجر</label><select id="rTree"><option value="euc">🌳 كاليتوس</option><option value="oli">🫒 زيتون</option><option value="palm">🌴 نخل</option><option value="none">بلا شجر</option></select> كل <input type="number" id="rTsp" value="${c.tsp||13}" min="5" max="60" style="max-width:70px"> م</div>
+  <div class="row"><label>الطروطوار</label><input type="checkbox" id="rWalk" ${c.walk===false?'':'checked'}> <label style="min-width:0">البوردور أحمر وأبيض</label><input type="checkbox" id="rCurb" ${c.curb===false?'':'checked'}></div>
+  <div class="row"><label>علامة السرعة</label><select id="rSpd"><option value="">بلا</option>${[20,30,40,50,60,80].map(v=>`<option ${+c.speed===v?'selected':''}>${v}</option>`).join('')}</select></div>
+  <div class="row"><button class="btn" id="rOk">✔ طبق</button><button class="btn2" id="rClr">مسح الإعدادات</button><button class="btn2" id="rX">سد</button></div>`}}
+ if(TAB==='pois')h=`<h3>📍 البلايص</h3><div class="row"><label>النوع</label><select id="poiT">${Object.entries(POIT).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
+  <div class="row"><label>السمية</label><input type="text" id="poiN" placeholder="مثلا: مقهى الشباب"></div>
+  <div class="row"><button class="btn" id="poiAdd">${addMode==='poi'?'👆 ضغط فالخريطة…':'➕ زيد وضغط فالخريطة'}</button></div>
+  <div class="list">${CFG.pois.map((q,i)=>`<div class="item"><span>${POIT[q.t]||q.t} ${esc(q.n)}</span><button class="btn2" data-go="${i}">👁</button><button class="btn2 danger" data-del="${i}">🗑</button></div>`).join('')||'<div class="muted">باقي ما زدتي حتى بلاصة.</div>'}</div>`;
+ if(TAB==='signs')h=`<h3>🚦 الإشارات</h3><div class="row"><label>النوع</label><select id="sgT">${Object.entries(SIGNT).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><input type="number" id="sgV" value="40" style="max-width:80px" title="السرعة"></div>
+  <div class="row"><button class="btn" id="sgAdd">${addMode==='sign'?'👆 ضغط فالخريطة…':'➕ زيد وضغط فالخريطة'}</button></div><div class="muted">حط الإشارة على جناب الطريق، ماشي فوسطها.</div>
+  <div class="list">${CFG.signs.map((q,i)=>`<div class="item"><span>${SIGNT[q.t]||q.t}${q.t==='speed'?' '+q.v:''}</span><button class="btn2" data-go="${i}">👁</button><button class="btn2 danger" data-del="${i}">🗑</button></div>`).join('')||'<div class="muted">باقي ما زدتي حتى إشارة.</div>'}</div>`;
+ if(TAB==='facs')h=`<h3>🧱 الواجهات</h3><div class="muted">صور شي دار حقيقية من القدام بالتيليفون، وحدد القرنات ديالها. الواجهة كتولي متاحة فالزناقي («الواجهة»).</div>
+  <div class="row"><input type="file" id="facFile" accept="image/*" style="flex:1"></div>
+  <div class="list">${CFG.facades.map((f,i)=>`<div class="item"><img src="files/fac/${f.id}_u.webp" style="width:64px;height:32px;border-radius:4px"><span>${esc(f.n)}</span><button class="btn2 danger" data-del="${i}">🗑</button></div>`).join('')||'<div class="muted">باقي ما زدتي حتى واجهة.</div>'}</div>`;
+ if(TAB==='cars')h=`<h3>🚗 الكراج</h3><div class="muted">طلع الـ zip ديال Meshy (obj + الصباغة). السيرفر كيقادها وكتبان فالكراج ديال اللعبة.</div>
+  <div class="row"><input type="file" id="carZip" accept=".zip" style="flex:1"></div>
+  <div class="row"><label>السمية</label><input type="text" id="carN" placeholder="مثلا: لوجان ديال الطاكسي"></div>
+  <div class="row"><label>الفيتاس</label><select id="carA"><option value="0">مانيال</option><option value="1">أوطوماتيك</option></select><label style="min-width:0"><input type="checkbox" id="carC"> 📷 كاميرا لور</label></div>
+  <div class="row"><label>الطول (م)</label><input type="number" id="carL" value="4.6" step=".1" style="max-width:90px"><label style="min-width:0"><input type="checkbox" id="carF"> القدام مقلوب</label></div>
+  <div class="row"><button class="btn" id="carUp">⬆️ رفع الطوموبيل</button></div>
+  <div class="list">${CFG.cars.map((c,i)=>`<div class="item"><span>🚗 ${esc(c.n)} · ${c.auto?'أوطوماتيك':'مانيال'}${c.cam?' · 📷':''}${c.spin?'':' · روايض ثابتين'}</span><button class="btn2 danger" data-del="${i}">🗑</button></div>`).join('')||'<div class="muted">الكراج خاوي.</div>'}</div>`;
+ p.innerHTML=h;bind()}
+function bind(){const q=id=>$(id);
+ if(TAB==='roads'&&SEL>=0){const c=CFG.roads[SEL]||{};q('rFac').value=c.fac||'mix';q('rTree').value=c.tree||'euc';
+  q('rOk').onclick=()=>{const o={};const n=q('rName').value.trim();if(n)o.name=n;const f1=+q('rF1').value,f2=+q('rF2').value;if(f1)o.fmin=f1;if(f2)o.fmax=Math.max(f1,f2);if(q('rFac').value!=='mix')o.fac=q('rFac').value;
+   if(q('rTree').value!=='euc')o.tree=q('rTree').value;if(+q('rTsp').value&&+q('rTsp').value!==13)o.tsp=+q('rTsp').value;if(!q('rWalk').checked)o.walk=false;if(!q('rCurb').checked)o.curb=false;if(q('rSpd').value)o.speed=+q('rSpd').value;
+   if(Object.keys(o).length)CFG.roads[SEL]=o;else delete CFG.roads[SEL];dirty();toast('تطبق ✔ (ما تنساش 💾 حفظ)');draw();panel()};
+  q('rClr').onclick=()=>{delete CFG.roads[SEL];dirty();panel();draw()};q('rX').onclick=()=>{SEL=-1;panel();draw()}}
+ if(TAB==='pois'){q('poiAdd').onclick=()=>{ADD={t:q('poiT').value,n:q('poiN').value.trim()};addMode='poi';panel();q('poiT').value=ADD.t;q('poiN').value=ADD.n}}
+ if(TAB==='signs'){q('sgAdd').onclick=()=>{ADD={t:q('sgT').value,v:+q('sgV').value||40};addMode='sign';panel();q('sgT').value=ADD.t;q('sgV').value=ADD.v}}
+ const arr={pois:CFG.pois,signs:CFG.signs,facs:CFG.facades,cars:CFG.cars}[TAB];
+ document.querySelectorAll('#panel [data-del]').forEach(b=>b.onclick=()=>{if(!confirm('نمسحوه؟'))return;arr.splice(+b.dataset.del,1);dirty();panel();draw()});
+ document.querySelectorAll('#panel [data-go]').forEach(b=>b.onclick=()=>{const o=arr[+b.dataset.go];V.cx=o.x;V.cz=o.z;V.s=Math.max(V.s,2);draw()});
+ if(TAB==='facs')q('facFile').onchange=e=>{const f=e.target.files[0];if(f)openFac(f)};
+ if(TAB==='cars')q('carUp').onclick=uploadCar}
+async function save(){try{const r=await fetch('api/city',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},hdr()),body:JSON.stringify(CFG)});if(!r.ok)throw r.status;DIRTY=false;$('saveB').textContent='💾 حفظ';toast('تسجل ✔ — حل اللعبة باش تشوف')}catch(e){toast(e===403?'الكود ديال التعديل غالط':'ما تسجلش',1);if(e===403){KEY=prompt('الكود ديال التعديل:')||'';localStorage.setItem('darb_key',KEY)}}}
+$('saveB').onclick=save;addEventListener('beforeunload',e=>{if(DIRTY){e.preventDefault();e.returnValue=''}});
+async function uploadCar(){const f=$('carZip').files[0];if(!f)return toast('اختار الملف zip',1);const fd=new FormData();fd.append('zip',f);fd.append('n',$('carN').value.trim()||f.name.replace(/\.zip$/,''));fd.append('auto',$('carA').value);fd.append('cam',$('carC').checked?'1':'0');fd.append('len',$('carL').value);fd.append('flip',$('carF').checked?'1':'0');
+ toast('كنقادو الطوموبيل… تسنى');$('carUp').disabled=true;try{const r=await fetch('api/car',{method:'POST',headers:hdr(),body:fd});const j=await r.json();if(!r.ok)throw j.error||r.status;CFG.cars.push(j);panel();toast('تزادت للكراج ✔')}catch(e){toast('ما تزادتش: '+e,1)}$('carUp').disabled=false}
+// ---------- facade rectifier ----------
+let FI=null,FQ=[],FV={k:1,ox:0,oy:0},drag=-1;const fcv=$('facCv'),fg=fcv.getContext('2d');
+function openFac(file){const img=new Image();img.onload=()=>{const m=Math.min(1,1600/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=img.width*m|0;c.height=img.height*m|0;c.getContext('2d').drawImage(img,0,0,c.width,c.height);FI={c,d:c.getContext('2d').getImageData(0,0,c.width,c.height)};FQ=[];$('facModal').style.display='flex';setTimeout(drawFac,50)};img.src=URL.createObjectURL(file)}
+function drawFac(){const W=fcv.clientWidth,H=fcv.clientHeight;fcv.width=W*devicePixelRatio;fcv.height=H*devicePixelRatio;fg.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);fg.fillStyle='#000';fg.fillRect(0,0,W,H);
+ const k=Math.min(W/FI.c.width,H/FI.c.height);FV={k,ox:(W-FI.c.width*k)/2,oy:(H-FI.c.height*k)/2};fg.drawImage(FI.c,FV.ox,FV.oy,FI.c.width*k,FI.c.height*k);
+ fg.strokeStyle='#ffc83d';fg.lineWidth=2;fg.beginPath();FQ.forEach((q,i)=>{const x=FV.ox+q[0]*k,y=FV.oy+q[1]*k;i?fg.lineTo(x,y):fg.moveTo(x,y)});if(FQ.length===4)fg.closePath();fg.stroke();
+ FQ.forEach((q,i)=>{const x=FV.ox+q[0]*k,y=FV.oy+q[1]*k;fg.fillStyle='#ffc83d';fg.beginPath();fg.arc(x,y,9,0,7);fg.fill();fg.fillStyle='#000';fg.font='bold 11px system-ui';fg.textAlign='center';fg.fillText(i+1,x,y+4)});
+ if(FQ.length===4){const sp=+$('fmSplit').value/100;const[x0,y0]=lerpQ(0,sp),[x1,y1]=lerpQ(1,sp);fg.strokeStyle='#4fc3ff';fg.setLineDash([6,5]);fg.beginPath();fg.moveTo(FV.ox+x0*k,FV.oy+y0*k);fg.lineTo(FV.ox+x1*k,FV.oy+y1*k);fg.stroke();fg.setLineDash([]);preview()}}
+const ORD=[1,0,3,2];// user taps: top-right, top-left, bottom-left, bottom-right (RTL) -> homography order TL,TR,BR,BL
+function quad(){const q=[FQ[1],FQ[0],FQ[3],FQ[2]];return q}
+function H(q){const[x0,y0]=q[0],[x1,y1]=q[1],[x2,y2]=q[2],[x3,y3]=q[3];const dx1=x1-x2,dx2=x3-x2,dy1=y1-y2,dy2=y3-y2,sx=x0-x1+x2-x3,sy=y0-y1+y2-y3;let gg=0,hh=0;const den=dx1*dy2-dx2*dy1;if(Math.abs(sx)>1e-9||Math.abs(sy)>1e-9){gg=(sx*dy2-dx2*sy)/den;hh=(dx1*sy-sx*dy1)/den}
+ const a=x1-x0+gg*x1,b=x3-x0+hh*x3,d=y1-y0+gg*y1,e=y3-y0+hh*y3;return(u,v)=>{const w=gg*u+hh*v+1;return[(a*u+b*v+x0)/w,(d*u+e*v+y0)/w]}}
+function lerpQ(u,v){return H(quad())(u,v)}
+function warp(cvs,v0,v1){const ctx=cvs.getContext('2d'),W=cvs.width,Hh=cvs.height,out=ctx.createImageData(W,Hh),f=H(quad()),src=FI.d,sw=src.width,sh=src.height;
+ for(let y=0;y<Hh;y++){const v=v0+(v1-v0)*(y+.5)/Hh;for(let x=0;x<W;x++){const[sx,sy]=f((x+.5)/W,v);const ix=Math.min(sw-1,Math.max(0,sx|0)),iy=Math.min(sh-1,Math.max(0,sy|0)),si=(iy*sw+ix)*4,di=(y*W+x)*4;out.data[di]=src.data[si];out.data[di+1]=src.data[si+1];out.data[di+2]=src.data[si+2];out.data[di+3]=255}}ctx.putImageData(out,0,0)}
+function preview(){const sp=+$('fmSplit').value/100;warp($('pvU'),0,sp);warp($('pvG'),sp,1)}
+fcv.addEventListener('pointerdown',e=>{const r=fcv.getBoundingClientRect(),x=(e.clientX-r.left-FV.ox)/FV.k,y=(e.clientY-r.top-FV.oy)/FV.k;let best=-1,bd=30/FV.k;FQ.forEach((q,i)=>{const d=Math.hypot(q[0]-x,q[1]-y);if(d<bd){bd=d;best=i}});
+ if(best>=0){drag=best;fcv.setPointerCapture(e.pointerId)}else if(FQ.length<4){FQ.push([x,y]);drawFac()}});
+fcv.addEventListener('pointermove',e=>{if(drag<0)return;const r=fcv.getBoundingClientRect();FQ[drag]=[(e.clientX-r.left-FV.ox)/FV.k,(e.clientY-r.top-FV.oy)/FV.k];drawFac()});
+fcv.addEventListener('pointerup',()=>drag=-1);$('fmSplit').oninput=()=>FQ.length===4&&drawFac();
+$('fmX').onclick=()=>{$('facModal').style.display='none'};
+$('fmUp').onclick=async()=>{if(FQ.length<4)return toast('حدد 4 ديال القرنات',1);preview();const blob=c=>new Promise(r=>c.toBlob(r,'image/png'));const fd=new FormData();fd.append('u',await blob($('pvU')),'u.png');fd.append('g',await blob($('pvG')),'g.png');fd.append('n',$('fmName').value.trim()||'واجهة');
+ try{const r=await fetch('api/facade',{method:'POST',headers:hdr(),body:fd});const j=await r.json();if(!r.ok)throw r.status;CFG.facades.push({id:j.id,n:$('fmName').value.trim()||'واجهة'});$('facModal').style.display='none';panel();toast('تزادت الواجهة ✔ — اختارها فشي زنقة')}catch(e){toast('ما ترفعاتش',1)}};
+init();
+</script>
+</body>
+</html>

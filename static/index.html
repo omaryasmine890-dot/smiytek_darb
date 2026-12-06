@@ -144,7 +144,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const $=id=>document.getElementById(id);const VER='10';
+const $=id=>document.getElementById(id);const VER='11';
 const clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
 let SV={car:'medina',best:{}};try{Object.assign(SV,JSON.parse(localStorage.getItem('darb_save')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('darb_save',JSON.stringify(SV))}catch(e){}};
@@ -725,6 +725,6 @@ function frame(now){requestAnimationFrame(frame);let dt=Math.min(.05,(now-last)/
 }
 loadCfg().then(()=>carList());try{buildWorld();buildCar();resize();setGate();carList();Object.assign(C,{x:0,z:30,h:0});$('load').style.display='none';requestAnimationFrame(frame)}catch(e){$('load').textContent='وقع مشكل: '+e.message}
 </script>
-<script src="ext.js?v=10"></script>
+<script src="ext.js?v=11"></script>
 </body>
 </html>
